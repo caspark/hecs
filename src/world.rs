@@ -1524,4 +1524,17 @@ mod tests {
                 .collect::<Vec<_>>()
         );
     }
+
+    #[test]
+    fn test_set_freelist_causes_resize() {
+        let mut world = World::new();
+        let a = world.spawn(());
+        world.despawn(a).unwrap();
+
+        let freelist = world.freelist().collect::<Vec<_>>();
+
+        let mut world2 = World::new();
+        world2.set_freelist(&freelist);
+
+    }
 }
