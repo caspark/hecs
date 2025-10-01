@@ -21,6 +21,8 @@ use crate::borrow::AtomicBorrow;
 use crate::query::Fetch;
 use crate::{Access, Component, ComponentRef, Query};
 
+const STORAGE_GROWTH_MIN: u32 = 4;
+
 /// A collection of entities having the same component types
 ///
 /// Accessing `Archetype`s is only required in niche cases. Typical use should go through the
@@ -231,7 +233,7 @@ impl Archetype {
     /// Every type must be written immediately after this call
     pub(crate) unsafe fn allocate(&mut self, id: u32) -> u32 {
         if self.len as usize == self.entities.len() {
-            self.grow(64);
+            self.grow(STORAGE_GROWTH_MIN);
         }
 
         self.entities[self.len as usize] = id;
@@ -247,7 +249,7 @@ impl Archetype {
     pub(crate) fn reserve(&mut self, additional: u32) {
         if additional > (self.capacity() - self.len()) {
             let increment = additional - (self.capacity() - self.len());
-            self.grow(increment.max(64));
+            self.grow(increment.max(STORAGE_GROWTH_MIN));
         }
     }
 
@@ -440,6 +442,7 @@ impl Archetype {
             });
         }
 
+        profiling::scope!("hecs_clone_archetype");
         // Allocate the new data block with the same number of entities & same component types
         let new_data: Box<[Data]> = self
             .types
@@ -450,9 +453,12 @@ impl Archetype {
                     // This is a zero-sized type, so no need to allocate or copy any data
                     NonNull::new(info.layout.align() as *mut u8).unwrap()
                 } else {
-                    // Allocate memory for the cloned data
+                    // profiling::scope!("clone_storage");
+
+                    // Allocate memory for the cloned data - only what's actually used
+                    let alloc_size = info.layout.size() * self.len as usize;
                     let layout = Layout::from_size_align(
-                        info.layout.size() * self.capacity() as usize,
+                        alloc_size,
                         info.layout.align(),
                     )
                     .unwrap();
@@ -461,6 +467,8 @@ impl Archetype {
                         NonNull::new(mem)
                             .unwrap_or_else(|| alloc::alloc::handle_alloc_error(layout))
                     };
+
+                    // std::println!("do_clone for {:?} with size {} is typename {} with len {} ({} per entity)", info.id, alloc_size, info.type_name, self.len, info.layout.size() );
 
                     // Clone the data for all instances of the component
                     let clone_fn = cloner.typeid_to_clone_fn.get(&info.id).expect(
@@ -483,13 +491,20 @@ impl Archetype {
             })
             .collect::<Result<_, _>>()?;
 
+        // Create a new entities array with only the actual entities (not unused capacity)
+        let entities = if self.len == 0 {
+            Box::new([])
+        } else {
+            self.entities[0..self.len as usize].to_vec().into_boxed_slice()
+        };
+
         // Clone the other fields of the archetype and return the new instance
         Ok(Self {
             types: self.types.clone(),
             type_ids: self.type_ids.clone(),
             index: self.index.clone(),
             len: self.len,
-            entities: self.entities.clone(),
+            entities,
             data: new_data,
         })
     }

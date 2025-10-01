@@ -38,6 +38,11 @@ impl<'a> EntityRef<'a> {
         Q::Fetch::access(self.archetype).is_some()
     }
 
+    /// Return the archetype that this entity belongs to.
+    pub fn archetype(&self) -> &'a Archetype {
+        self.archetype
+    }
+
     /// Determine whether this entity has a `T` component without borrowing it
     ///
     /// Equivalent to [`satisfies::<&T>`](Self::satisfies)

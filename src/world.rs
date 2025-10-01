@@ -1391,8 +1391,13 @@ impl ArchetypeSet {
             index: self.index.clone(),
             archetypes: self
                 .archetypes
-                .iter_mut()
-                .map(|archetype| archetype.try_clone(cloner))
+                .iter_mut().enumerate()
+                .map(|(_i, archetype)| {
+                    // let start = std::time::Instant::now();
+                    let cloned = archetype.try_clone(cloner)?;
+                    // std::println!("CLONING ARCHETYPE {} took {:.3} ms", _i, start.elapsed().as_nanos() as f64 / 1_000_000.0);
+                    Ok(cloned)
+                })
                 .collect::<Result<_, _>>()?,
         })
     }
